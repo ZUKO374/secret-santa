@@ -1,287 +1,775 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Тайный Санта</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Bungee&family=Fredoka:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  />
-  <link rel="stylesheet" href="/styles.css" />
-</head>
-<body>
-  <div class="trattoria-ribbon" aria-hidden="true"></div>
+const state = {
+  characters: [],
+  characterMap: {},
+  room: null,
+  participants: [],
+  readiness: { ready: false, reason: '' },
+  me: null,
+  token: null,
+  selectedSignupChar: null,
+  selectedMeChar: null,
+  voiceLang: 'ru-RU'
+};
 
-  <header class="hero">
-    <div class="hero-inner">
-      <div class="hero-topbar">
-        <div class="hero-badge" data-text="heroBadge">🎄 НОВЫЙ ГОД 2027 🎄</div>
-        <button type="button" id="jingle-toggle-btn" class="jingle-btn" aria-pressed="false">
-          🔔 Звук: ВЫКЛ
-        </button>
-      </div>
-      <h1 data-text="siteName">Тайный Санта</h1>
-    </div>
+// Renders A Character's Picture: Its Image If It Has One, Otherwise Its Emoji On Its Accent Colour
+function avatarHtml(char) {
+  const style = `--accent: ${escapeHtml(char.accent || '#b91c1c')}`;
+  if (char.image) {
+    return `<span class="avatar" style="${style}"><img src="${escapeHtml(char.image)}" alt="${escapeHtml(char.name)}" /></span>`;
+  }
+  return `<span class="avatar avatar-emoji" style="${style}" role="img" aria-label="${escapeHtml(char.name)}">${escapeHtml(char.emoji || char.badge || '🎁')}</span>`;
+}
 
-    <div class="cast-marquee" aria-label="Персонажи">
-      <div class="cast-track" id="cast-strip"></div>
-    </div>
-  </header>
+// Fills Every [data-text] And [data-placeholder] Element From The Site Text In santa.config.js And The Pack
+function applySiteText(text) {
+  for (const el of document.querySelectorAll('[data-text]')) {
+    const value = text[el.dataset.text];
+    if (value) el.textContent = value;
+  }
+  for (const el of document.querySelectorAll('[data-placeholder]')) {
+    const value = text[el.dataset.placeholder];
+    if (value) el.placeholder = value;
+  }
+  if (text.siteName) document.title = text.siteName;
+}
 
-  <main class="container">
-    <!-- Toast / Alert Banner -->
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+const els = {
+  toast: document.getElementById('toast'),
+  jingleToggleBtn: document.getElementById('jingle-toggle-btn'),
+  floatStage: document.getElementById('float-stage'),
+  castStrip: document.getElementById('cast-strip'),
+  landingView: document.getElementById('landing-view'),
+  roomView: document.getElementById('room-view'),
+  createRoomForm: document.getElementById('create-room-form'),
+  createRoomName: document.getElementById('create-room-name'),
+  createRoomBudget: document.getElementById('create-room-budget'),
+  joinRoomForm: document.getElementById('join-room-form'),
+  joinRoomCode: document.getElementById('join-room-code'),
 
-    <!-- View 1: Create or Join a Room -->
-    <section id="landing-view" class="grid-two">
-      <article class="card card-red">
-        <h2>🎅 Создать группу Тайного Санты</h2>
-        <p class="muted">Создайте комнату для друзей, семьи или чата и отправьте ссылку-приглашение.</p>
-        <form id="create-room-form" class="stack">
-          <label class="field">
-            <span>Название группы</span>
-            <input type="text" id="create-room-name" placeholder="например, Новый год 2027" data-placeholder="groupNamePlaceholder" maxlength="80" required />
-          </label>
-          <label class="field">
-            <span>Бюджет на подарок (необязательно)</span>
-            <input type="text" id="create-room-budget" placeholder="например, 1500 ₽" data-placeholder="budgetPlaceholder" maxlength="60" />
-          </label>
-          <button type="submit" class="btn btn-primary btn-lg" data-text="createButton">
-            🎄 Создать комнату и получить ссылку
-          </button>
-        </form>
-      </article>
+  roomCodePill: document.getElementById('room-code-pill'),
+  roomStatusPill: document.getElementById('room-status-pill'),
+  roomBudgetPill: document.getElementById('room-budget-pill'),
+  roomTitle: document.getElementById('room-title'),
+  copyInviteBtn: document.getElementById('copy-invite-btn'),
+  refreshRoomBtn: document.getElementById('refresh-room-btn'),
+  leaveRoomBtn: document.getElementById('leave-room-btn'),
 
-      <article class="card card-green">
-        <h2>🎟️ Войти в существующую группу</h2>
-        <p class="muted">Уже есть код комнаты из общего чата? Введите его ниже, чтобы присоединиться.</p>
-        <form id="join-room-form" class="stack">
-          <label class="field">
-            <span>Код комнаты</span>
-            <input
-              type="text"
-              id="join-room-code"
-              placeholder="например, SNOW42" data-placeholder="roomCodePlaceholder"
-              maxlength="20"
-              style="text-transform: uppercase"
-              required
-            />
-          </label>
-          <button type="submit" class="btn btn-secondary btn-lg" data-text="joinButton">
-            🎟️ Войти в комнату
-          </button>
-        </form>
-      </article>
-    </section>
+  authCard: document.getElementById('auth-card'),
+  tabSignup: document.getElementById('tab-signup'),
+  tabLogin: document.getElementById('tab-login'),
+  signupForm: document.getElementById('signup-form'),
+  signupName: document.getElementById('signup-name'),
+  signupPin: document.getElementById('signup-pin'),
+  signupCharGrid: document.getElementById('signup-character-grid'),
+  signupWishlist: document.getElementById('signup-wishlist'),
+  signupPartner: document.getElementById('signup-partner'),
+  signupSolo: document.getElementById('signup-solo'),
 
-    <!-- View 2: Inside a Room -->
-    <section id="room-view" hidden>
-      <!-- Room Header -->
-      <div class="room-header card">
-        <div class="room-header-main">
-          <div class="room-tags">
-            <span class="pill pill-code" id="room-code-pill">КОД: ---</span>
-            <span class="pill" id="room-status-pill">ОТКРЫТО</span>
-            <span class="pill pill-budget" id="room-budget-pill" hidden></span>
-          </div>
-          <h2 id="room-title">Загрузка комнаты...</h2>
+  loginForm: document.getElementById('login-form'),
+  loginName: document.getElementById('login-name'),
+  loginPin: document.getElementById('login-pin'),
+
+  profileCard: document.getElementById('profile-card'),
+  meAvatar: document.getElementById('me-avatar'),
+  meName: document.getElementById('me-name'),
+  meCharLabel: document.getElementById('me-character-label'),
+  logoutBtn: document.getElementById('logout-btn'),
+  updateProfileForm: document.getElementById('update-profile-form'),
+  mePartnerSection: document.getElementById('me-partner-section'),
+  mePartnerStatus: document.getElementById('me-partner-status'),
+  mePartnerSelect: document.getElementById('me-partner-select'),
+  meSoloCheckbox: document.getElementById('me-solo-checkbox'),
+  meWishlist: document.getElementById('me-wishlist'),
+  meCharGrid: document.getElementById('me-character-grid'),
+
+  readinessMessage: document.getElementById('readiness-message'),
+  readinessCounter: document.getElementById('readiness-counter'),
+  drawBtn: document.getElementById('draw-btn'),
+  drawHint: document.getElementById('draw-hint'),
+  participantCount: document.getElementById('participant-count'),
+  participantsList: document.getElementById('participants-list'),
+
+  revealDialog: document.getElementById('reveal-dialog'),
+  closeRevealBtn: document.getElementById('close-reveal-btn'),
+  doneRevealBtn: document.getElementById('done-reveal-btn'),
+  revealAvatar: document.getElementById('reveal-avatar'),
+  revealName: document.getElementById('reveal-name'),
+  revealCharacter: document.getElementById('reveal-character'),
+  revealWishlist: document.getElementById('reveal-wishlist')
+};
+
+let toastTimer = null;
+function showToast(message, type = 'info') {
+  els.toast.textContent = message;
+  els.toast.className = `toast ${type}`;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.hidden = true;
+  }, 5000);
+}
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (state.token) {
+    headers['Authorization'] = `Bearer ${state.token}`;
+  }
+  const res = await fetch(path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Ошибка запроса (${res.status})`);
+  }
+  return data;
+}
+
+function getSavedSession(roomCode) {
+  try {
+    const raw =
+      localStorage.getItem(`santa_${roomCode}`) ||
+      localStorage.getItem(`brainrot_santa_${roomCode}`); // Sessions Saved Before The Rename
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(roomCode, participantId, token) {
+  try {
+    localStorage.setItem(
+      `santa_${roomCode}`,
+      JSON.stringify({ participantId, token })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearSession(roomCode) {
+  try {
+    localStorage.removeItem(`santa_${roomCode}`);
+    localStorage.removeItem(`brainrot_santa_${roomCode}`);
+  } catch {
+    // ignore
+  }
+}
+
+const JINGLE_PREF_KEY = 'gossip_santa_jingle';
+
+const jinglePlayer = {
+  ctx: null,
+  timer: null,
+  playing: false,
+  step: 0,
+  // Light music-box "Jingle Bells" melody: [freqHz, durationBeats]
+  melody: [
+    [659.25, 1], [659.25, 1], [659.25, 2],
+    [659.25, 1], [659.25, 1], [659.25, 2],
+    [659.25, 1], [783.99, 1], [523.25, 1.5], [587.33, 0.5], [659.25, 4],
+    [698.46, 1], [698.46, 1], [698.46, 1.5], [698.46, 0.5],
+    [698.46, 1], [659.25, 1], [659.25, 1], [659.25, 0.5], [659.25, 0.5],
+    [659.25, 1], [587.33, 1], [587.33, 1], [659.25, 1], [587.33, 2], [783.99, 2],
+    [0, 1]
+  ],
+  playNote(freq, durationSec) {
+    if (!this.ctx || freq <= 0) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const shimmer = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    shimmer.type = 'triangle';
+    shimmer.frequency.setValueAtTime(freq * 2, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.18, durationSec * 0.95));
+
+    const shimmerGain = this.ctx.createGain();
+    shimmerGain.gain.setValueAtTime(0.15, now);
+
+    osc.connect(gain);
+    shimmer.connect(shimmerGain);
+    shimmerGain.connect(gain);
+    gain.connect(this.ctx.destination);
+
+    osc.start(now);
+    shimmer.start(now);
+    osc.stop(now + durationSec);
+    shimmer.stop(now + durationSec);
+  },
+  scheduleNext() {
+    if (!this.playing) return;
+    const [freq, beats] = this.melody[this.step % this.melody.length];
+    this.step++;
+    const beatMs = 290;
+    const durationMs = beats * beatMs;
+    this.playNote(freq, durationMs / 1000);
+    this.timer = setTimeout(() => this.scheduleNext(), durationMs);
+  },
+  start() {
+    if (this.playing) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+    this.playing = true;
+    this.updateButton();
+    this.scheduleNext();
+  },
+  stop() {
+    this.playing = false;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.updateButton();
+  },
+  toggle() {
+    if (this.playing) {
+      this.stop();
+      localStorage.setItem(JINGLE_PREF_KEY, 'off');
+    } else {
+      localStorage.setItem(JINGLE_PREF_KEY, 'on');
+      this.start();
+    }
+  },
+  updateButton() {
+    if (!els.jingleToggleBtn) return;
+    els.jingleToggleBtn.textContent = this.playing ? '🔊 Звук: ВКЛ' : '🔔 Звук: ВЫКЛ';
+    els.jingleToggleBtn.setAttribute('aria-pressed', String(this.playing));
+    els.jingleToggleBtn.classList.toggle('is-playing', this.playing);
+  }
+};
+
+function spawnFestiveFloaters(char) {
+  if (!els.floatStage) return;
+  const ornaments = ['❄️', '🎄', '✨', '🎁', '🔔'];
+  const count = 7;
+
+  for (let i = 0; i < count; i++) {
+    const floater = document.createElement('div');
+    floater.className = 'floater';
+
+    const startX = 8 + Math.random() * 84;
+    const sway = (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * 44);
+    const duration = 2.8 + Math.random() * 1.4;
+    const size = 56 + Math.round(Math.random() * 34);
+    const delay = i * 95;
+    const ornament = ornaments[i % ornaments.length];
+
+    floater.style.setProperty('--start-x', `${startX}%`);
+    floater.style.setProperty('--sway', `${sway}px`);
+    floater.style.setProperty('--duration', `${duration}s`);
+    floater.style.setProperty('--size', `${size}px`);
+    floater.style.animationDelay = `${delay}ms`;
+
+    floater.innerHTML = `
+      <span class="floater-sparkle">${ornament}</span>
+      ${avatarHtml(char)}
+    `;
+
+    els.floatStage.appendChild(floater);
+    setTimeout(() => floater.remove(), duration * 1000 + delay + 150);
+  }
+}
+
+function speakCharacterName(char) {
+  if (!('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(char.name);
+    const voices = window.speechSynthesis.getVoices();
+    const lang = state.voiceLang.toLowerCase();
+    const voice =
+      voices.find((v) => v.lang.toLowerCase() === lang) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+    if (voice) {
+      utter.voice = voice;
+      utter.lang = voice.lang;
+    } else {
+      utter.lang = state.voiceLang;
+    }
+    utter.rate = 0.95;
+    utter.pitch = 0.85;
+    utter.volume = 0.9;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Ignore speech synthesis errors on unsupported browsers
+  }
+}
+
+function renderCastMarquee() {
+  els.castStrip.innerHTML = '';
+  for (const char of state.characters) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cast-chip';
+    btn.setAttribute('aria-label', char.name);
+    btn.innerHTML = avatarHtml(char);
+    btn.addEventListener('click', () => {
+      spawnFestiveFloaters(char);
+      speakCharacterName(char);
+    });
+    els.castStrip.appendChild(btn);
+  }
+}
+
+function renderCharacterPicker(container, selectedId, onSelect) {
+  container.innerHTML = '';
+  for (const char of state.characters) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `char-option ${char.id === selectedId ? 'selected' : ''}`;
+    btn.innerHTML = `
+      ${avatarHtml(char)}
+      <span>${escapeHtml(char.name)}</span>
+    `;
+    btn.addEventListener('click', () => {
+      onSelect(char.id);
+      renderCharacterPicker(container, char.id, onSelect);
+    });
+    container.appendChild(btn);
+  }
+}
+
+function populatePartnerSelect(selectEl, excludeId = null, currentPartnerId = null) {
+  selectEl.innerHTML = '';
+  const defaultOpt = document.createElement('option');
+  defaultOpt.value = '';
+  defaultOpt.textContent = excludeId
+    ? '-- Пара не выбрана --'
+    : '-- Выбрать позже (когда присоединится) --';
+  selectEl.appendChild(defaultOpt);
+
+  for (const p of state.participants) {
+    if (p.id === excludeId) continue;
+    const opt = document.createElement('option');
+    opt.value = String(p.id);
+    opt.textContent = `${p.name} (${state.characterMap[p.character_id]?.name || p.character_id})`;
+    if (currentPartnerId === p.id) {
+      opt.selected = true;
+    }
+    selectEl.appendChild(opt);
+  }
+}
+
+function getParticipantName(id) {
+  return state.participants.find((p) => p.id === id)?.name || 'Неизвестно';
+}
+
+function renderRoom() {
+  const { room, participants, readiness, me } = state;
+  if (!room) return;
+
+  els.landingView.hidden = true;
+  els.roomView.hidden = false;
+
+  els.roomCodePill.textContent = `КОД: ${room.code}`;
+  els.roomTitle.textContent = room.name;
+
+  els.roomStatusPill.textContent = room.status === 'drawn' ? '🎄 ЖЕРЕБЬЁВКА ПРОШЛА' : '🟢 РЕГИСТРАЦИЯ ОТКРЫТА';
+  els.roomStatusPill.className = `pill ${room.status === 'drawn' ? 'pill-drawn' : 'pill-open'}`;
+
+  if (room.budget) {
+    els.roomBudgetPill.textContent = `💰 Бюджет: ${room.budget}`;
+    els.roomBudgetPill.hidden = false;
+  } else {
+    els.roomBudgetPill.hidden = true;
+  }
+
+  // Auth vs Profile
+  if (me) {
+    els.authCard.hidden = true;
+    els.profileCard.hidden = false;
+    const char = state.characterMap[me.character_id] || state.characters[0];
+    els.meAvatar.innerHTML = avatarHtml(char);
+    els.meName.textContent = me.name;
+    els.meCharLabel.textContent = `${char.badge} ${char.name}`;
+    els.meWishlist.value = me.wishlist || '';
+    state.selectedMeChar = me.character_id;
+
+    renderCharacterPicker(els.meCharGrid, state.selectedMeChar, (id) => {
+      state.selectedMeChar = id;
+    });
+
+    const locked = room.status === 'drawn';
+    els.mePartnerSelect.disabled = locked;
+    els.meSoloCheckbox.disabled = locked;
+
+    populatePartnerSelect(els.mePartnerSelect, me.id, me.partner_id);
+    els.meSoloCheckbox.checked = Boolean(me.solo_confirmed);
+
+    const incomingPartner = participants.find((p) => p.partner_id === me.id);
+    if (me.partner_id) {
+      els.mePartnerStatus.textContent = `Пара: ${getParticipantName(me.partner_id)}`;
+    } else if (incomingPartner) {
+      els.mePartnerStatus.textContent = `Отметил(а) ${incomingPartner.name}`;
+    } else if (me.solo_confirmed) {
+      els.mePartnerStatus.textContent = 'Без пары';
+    } else {
+      els.mePartnerStatus.textContent = 'Нужен выбор';
+    }
+  } else {
+    els.authCard.hidden = false;
+    els.profileCard.hidden = true;
+    populatePartnerSelect(els.signupPartner, null, null);
+    renderCharacterPicker(els.signupCharGrid, state.selectedSignupChar, (id) => {
+      state.selectedSignupChar = id;
+    });
+
+    if (room.status === 'drawn') {
+      els.tabSignup.disabled = true;
+      switchAuthTab('login');
+    } else {
+      els.tabSignup.disabled = false;
+    }
+  }
+
+  // Readiness & Draw button
+  const readyCount = participants.filter(
+    (p) => p.partner_id != null || p.solo_confirmed
+  ).length;
+  els.readinessCounter.textContent = `${readyCount} / ${participants.length} готово`;
+
+  if (room.status === 'drawn') {
+    els.readinessMessage.textContent =
+      'Жеребьёвка уже проведена! Войдите под своим именем и нажмите кнопку ниже, чтобы узнать подопечного.';
+    els.drawBtn.textContent = '🎁 ПОСМОТРЕТЬ ПОДОПЕЧНОГО!';
+    els.drawBtn.disabled = !me;
+    els.drawHint.textContent = me
+      ? 'Нажмите, чтобы увидеть, кому вы дарите подарок (видно только вам).'
+      : 'Войдите с именем и PIN-кодом слева, чтобы открыть свой результат.';
+  } else if (readiness.ready) {
+    els.readinessMessage.textContent =
+      'Все участники добавлены и пары настроены! Можно тянуть жребий.';
+    els.drawBtn.textContent = '🎁 УЗНАТЬ СВОЕГО ПОДОПЕЧНОГО!';
+    els.drawBtn.disabled = !me;
+    els.drawHint.textContent = me
+      ? 'Нажатие зафиксирует состав комнаты, проведёт жеребьёвку и покажет вашего подопечного!'
+      : 'Зарегистрируйтесь или войдите слева, чтобы запустить жеребьёвку.';
+  } else {
+    els.readinessMessage.textContent = readiness.reason || 'Ждём участников...';
+    els.drawBtn.textContent = '🎁 УЗНАТЬ СВОЕГО ПОДОПЕЧНОГО!';
+    els.drawBtn.disabled = true;
+    els.drawHint.textContent =
+      'Перед жеребьёвкой каждый участник должен указать пару или подтвердить участие без пары.';
+  }
+
+  // Participants Roster
+  els.participantCount.textContent = String(participants.length);
+  els.participantsList.innerHTML = '';
+
+  for (const p of participants) {
+    const char = state.characterMap[p.character_id] || state.characters[0];
+    const li = document.createElement('li');
+    li.className = `participant-item ${me && me.id === p.id ? 'is-me' : ''}`;
+
+    let partnerBadge = '<span class="pill pill-sm">⏳ Не выбрана пара/соло</span>';
+    if (p.partner_id) {
+      partnerBadge = `<span class="pill pill-sm">💑 Пара: ${escapeHtml(
+        getParticipantName(p.partner_id)
+      )}</span>`;
+    } else if (p.solo_confirmed) {
+      partnerBadge = '<span class="pill pill-sm">🧍 Без пары</span>';
+    }
+
+    const wishlistHtml = p.wishlist
+      ? `<p class="wishlist-preview">🎁 <strong>Вишлист:</strong> ${escapeHtml(p.wishlist)}</p>`
+      : `<p class="wishlist-preview muted"><em>Вишлист пока не заполнен.</em></p>`;
+
+    li.innerHTML = `
+      ${avatarHtml(char)}
+      <div class="participant-meta">
+        <div class="participant-name-row">
+          <strong>${escapeHtml(p.name)}</strong>
+          ${me && me.id === p.id ? '<span class="pill pill-sm pill-open">ВЫ</span>' : ''}
+          ${partnerBadge}
         </div>
-        <div class="room-header-actions">
-          <button type="button" id="copy-invite-btn" class="btn btn-outline">🔗 Копировать ссылку</button>
-          <button type="button" id="refresh-room-btn" class="btn btn-outline">🔄 Обновить</button>
-          <button type="button" id="leave-room-btn" class="btn btn-ghost">← Сменить комнату</button>
-        </div>
+        <div class="small muted">${char.badge} ${escapeHtml(char.name)}</div>
+        ${wishlistHtml}
       </div>
+    `;
+    els.participantsList.appendChild(li);
+  }
+}
 
-      <div class="room-layout">
-        <!-- Left Column: Auth / My Profile / Partner & Wishlist -->
-        <div class="stack-lg">
-          <!-- Not Logged In Card -->
-          <section id="auth-card" class="card">
-            <div class="tabs" role="tablist">
-              <button type="button" class="tab active" id="tab-signup" role="tab" aria-selected="true">
-                ✨ Регистрация
-              </button>
-              <button type="button" class="tab" id="tab-login" role="tab" aria-selected="false">
-                🔑 Уже участвую
-              </button>
-            </div>
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
-            <!-- Sign Up Form -->
-            <form id="signup-form" class="stack">
-              <div class="grid-two-tight">
-                <label class="field">
-                  <span>Ваше имя</span>
-                  <input type="text" id="signup-name" placeholder="например, Илья" data-placeholder="yourNamePlaceholder" maxlength="40" required />
-                </label>
-                <label class="field">
-                  <span>Секретный PIN (чтобы никто не подсмотрел)</span>
-                  <input type="password" id="signup-pin" placeholder="2–20 символов" minlength="2" maxlength="20" required />
-                </label>
-              </div>
+function switchAuthTab(tab) {
+  const isSignup = tab === 'signup';
+  els.tabSignup.classList.toggle('active', isSignup);
+  els.tabLogin.classList.toggle('active', !isSignup);
+  els.tabSignup.setAttribute('aria-selected', String(isSignup));
+  els.tabLogin.setAttribute('aria-selected', String(!isSignup));
+  els.signupForm.hidden = !isSignup;
+  els.loginForm.hidden = isSignup;
+}
 
-              <div class="field">
-                <span>Выберите праздничный аватар</span>
-                <div id="signup-character-grid" class="character-grid"></div>
-              </div>
+async function loadRoom(code) {
+  const cleanCode = code.trim().toUpperCase();
+  const data = await api(`/api/rooms/${encodeURIComponent(cleanCode)}`);
+  state.room = data.room;
+  state.participants = data.participants;
+  state.readiness = data.readiness;
 
-              <label class="field">
-                <span>Вишлист / пожелания к подарку (необязательно)</span>
-                <textarea
-                  id="signup-wishlist"
-                  rows="3"
-                  maxlength="600"
-                  placeholder="Напишите, чему будете рады..."
-                ></textarea>
-              </label>
+  const saved = getSavedSession(cleanCode);
+  if (saved?.token) {
+    state.token = saved.token;
+    state.me = state.participants.find((p) => p.id === saved.participantId) || null;
+    if (!state.me) {
+      state.token = null;
+      clearSession(cleanCode);
+    }
+  } else {
+    state.token = null;
+    state.me = null;
+  }
 
-              <div class="partner-box">
-                <label class="field">
-                  <span>Указать пару / исключение (не выпадет вам)</span>
-                  <select id="signup-partner">
-                    <option value="">-- Выбрать позже (когда присоединится) --</option>
-                  </select>
-                </label>
-                <label class="checkbox-row">
-                  <input type="checkbox" id="signup-solo" />
-                  <span>У меня нет пары в этой группе (участвую один)</span>
-                </label>
-              </div>
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', cleanCode);
+  window.history.replaceState({}, '', url.toString());
 
-              <button type="submit" class="btn btn-primary btn-lg" data-text="signupButton">
-                🎁 Участвовать в Тайном Санте
-              </button>
-            </form>
+  renderRoom();
+}
 
-            <!-- Login Form -->
-            <form id="login-form" class="stack" hidden>
-              <label class="field">
-                <span>Ваше имя</span>
-                <input type="text" id="login-name" placeholder="Точное имя при регистрации" required />
-              </label>
-              <label class="field">
-                <span>Секретный PIN</span>
-                <input type="password" id="login-pin" placeholder="Ваш секретный PIN" required />
-              </label>
-              <button type="submit" class="btn btn-secondary btn-lg" data-text="loginButton">
-                🔑 Войти в свой профиль
-              </button>
-            </form>
-          </section>
+function showRevealModal(recipient) {
+  const char = state.characterMap[recipient.character_id] || state.characters[0];
+  els.revealAvatar.innerHTML = avatarHtml(char);
+  els.revealName.textContent = recipient.name;
+  els.revealCharacter.textContent = `${char.badge} ${char.name}`;
+  els.revealWishlist.textContent = recipient.wishlist
+    ? recipient.wishlist
+    : 'Вишлист не указан — выберите что-нибудь классное на свой вкус!';
 
-          <!-- Logged In Profile Card -->
-          <section id="profile-card" class="card" hidden>
-            <div class="profile-banner">
-              <div id="me-avatar" class="avatar-lg"></div>
-              <div class="profile-info">
-                <div class="profile-top">
-                  <h3 id="me-name">Участник</h3>
-                  <button type="button" id="logout-btn" class="btn btn-sm btn-ghost">Выйти</button>
-                </div>
-                <p id="me-character-label" class="character-tag"></p>
-              </div>
-            </div>
+  els.revealDialog.showModal();
+}
 
-            <form id="update-profile-form" class="stack">
-              <div id="me-partner-section" class="partner-box">
-                <div class="partner-header">
-                  <strong>💑 Исключение пары</strong>
-                  <span id="me-partner-status" class="pill pill-sm"></span>
-                </div>
-                <p class="muted small">
-                  Выбранный партнёр <strong>не сможет вытянуть вас</strong> (а вы — его).
-                  Если он ещё не зашёл, дождитесь регистрации и выберите здесь.
-                </p>
-                <label class="field">
-                  <span>Выбранный партнёр</span>
-                  <select id="me-partner-select"></select>
-                </label>
-                <label class="checkbox-row">
-                  <input type="checkbox" id="me-solo-checkbox" />
-                  <span>Подтверждаю, что без пары (участвую один)</span>
-                </label>
-              </div>
+// Event listeners
+els.tabSignup.addEventListener('click', () => switchAuthTab('signup'));
+els.tabLogin.addEventListener('click', () => switchAuthTab('login'));
 
-              <label class="field">
-                <span>Ваш вишлист (необязательно)</span>
-                <textarea
-                  id="me-wishlist"
-                  rows="3"
-                  maxlength="600"
-                  placeholder="Напишите, чему будете рады..."
-                ></textarea>
-              </label>
+els.createRoomForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const { room } = await api('/api/rooms', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: els.createRoomName.value,
+        budget: els.createRoomBudget.value
+      })
+    });
+    await loadRoom(room.code);
+    showToast(`Комната ${room.code} создана! Отправьте ссылку участникам.`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
-              <div class="field">
-                <span>Сменить персонажа</span>
-                <div id="me-character-grid" class="character-grid compact"></div>
-              </div>
+els.joinRoomForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await loadRoom(els.joinRoomCode.value);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
-              <button type="submit" class="btn btn-secondary">💾 Сохранить профиль и пару</button>
-            </form>
-          </section>
-        </div>
+els.copyInviteBtn.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    showToast('Ссылка-приглашение скопирована! Кидайте в чат.', 'success');
+  } catch {
+    showToast(`Код комнаты: ${state.room?.code}`, 'info');
+  }
+});
 
-        <!-- Right Column: Readiness + Draw + Roster -->
-        <div class="stack-lg">
-          <!-- Draw Action Card -->
-          <section class="card card-gold draw-card">
-            <div class="draw-header">
-              <div>
-                <h2>🎁 Жеребьёвка Тайного Санты</h2>
-                <p id="readiness-message" class="muted">Проверяем готовность группы...</p>
-              </div>
-              <div id="readiness-counter" class="counter-badge">0 / 0</div>
-            </div>
+els.refreshRoomBtn.addEventListener('click', async () => {
+  if (!state.room) return;
+  try {
+    await loadRoom(state.room.code);
+    showToast('Комната обновлена!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
-            <div class="draw-actions">
-              <button type="button" id="draw-btn" class="btn btn-draw btn-lg" disabled>
-                🎁 УЗНАТЬ СВОЕГО ПОДОПЕЧНОГО!
-              </button>
-              <p id="draw-hint" class="muted small">
-                Войдите или зарегистрируйтесь слева, затем нажмите кнопку, когда все соберутся и отметят пары.
-              </p>
-            </div>
-          </section>
+els.leaveRoomBtn.addEventListener('click', () => {
+  state.room = null;
+  state.participants = [];
+  state.me = null;
+  state.token = null;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  window.history.replaceState({}, '', url.toString());
+  els.roomView.hidden = true;
+  els.landingView.hidden = false;
+});
 
-          <!-- Participants Roster -->
-          <section class="card">
-            <div class="roster-header">
-              <h3>👥 Участники (<span id="participant-count">0</span>)</h3>
-            </div>
-            <ul id="participants-list" class="participants-list"></ul>
-          </section>
-        </div>
-      </div>
-    </section>
-  </main>
+els.signupPartner.addEventListener('change', () => {
+  if (els.signupPartner.value) {
+    els.signupSolo.checked = false;
+  }
+});
 
-  <!-- Native Accessible Reveal Modal -->
-  <dialog id="reveal-dialog" class="reveal-dialog">
-    <div class="reveal-content">
-      <button type="button" id="close-reveal-btn" class="dialog-close" aria-label="Закрыть окно">✕</button>
-      <div class="reveal-kicker" data-text="revealKicker">🎄 ЖРЕБИЙ БРОШЕН! 🎄</div>
-      <h2>Вы Тайный Санта для...</h2>
-      <div class="reveal-card">
-        <div id="reveal-avatar" class="reveal-avatar"></div>
-        <h3 id="reveal-name" class="reveal-name"></h3>
-        <div id="reveal-character" class="character-tag"></div>
-      </div>
-      <div class="reveal-wishlist-box">
-        <h4>📝 Вишлист участника</h4>
-        <p id="reveal-wishlist"></p>
-      </div>
-      <button type="button" id="done-reveal-btn" class="btn btn-primary btn-lg" data-text="revealDone">
-        🤫 Понятно! (Держу в секрете)
-      </button>
-    </div>
-  </dialog>
+els.signupSolo.addEventListener('change', () => {
+  if (els.signupSolo.checked) {
+    els.signupPartner.value = '';
+  }
+});
 
-  <div id="float-stage" class="float-stage" aria-hidden="true"></div>
+els.mePartnerSelect.addEventListener('change', () => {
+  if (els.mePartnerSelect.value) {
+    els.meSoloCheckbox.checked = false;
+  }
+});
 
-  <script type="module" src="/app.js"></script>
-</body>
-</html>
+els.meSoloCheckbox.addEventListener('change', () => {
+  if (els.meSoloCheckbox.checked) {
+    els.mePartnerSelect.value = '';
+  }
+});
+
+els.signupForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const partnerVal = els.signupPartner.value;
+    const data = await api(`/api/rooms/${state.room.code}/join`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: els.signupName.value,
+        pin: els.signupPin.value,
+        character_id: state.selectedSignupChar,
+        wishlist: els.signupWishlist.value,
+        partner_id: partnerVal ? Number(partnerVal) : null,
+        solo_confirmed: els.signupSolo.checked
+      })
+    });
+    saveSession(state.room.code, data.participant.id, data.token);
+    els.signupForm.reset();
+    await loadRoom(state.room.code);
+    showToast(`Добро пожаловать, ${data.participant.name}!`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+els.loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const data = await api(`/api/rooms/${state.room.code}/login`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: els.loginName.value,
+        pin: els.loginPin.value
+      })
+    });
+    saveSession(state.room.code, data.participant.id, data.token);
+    els.loginForm.reset();
+    await loadRoom(state.room.code);
+    showToast(`Вы вошли как ${data.participant.name}!`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+els.logoutBtn.addEventListener('click', () => {
+  if (state.room) {
+    clearSession(state.room.code);
+  }
+  state.me = null;
+  state.token = null;
+  renderRoom();
+});
+
+els.updateProfileForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const payload = {
+      character_id: state.selectedMeChar,
+      wishlist: els.meWishlist.value
+    };
+    if (state.room.status === 'open') {
+      payload.partner_id = els.mePartnerSelect.value ? Number(els.mePartnerSelect.value) : null;
+      payload.solo_confirmed = els.meSoloCheckbox.checked;
+    }
+    await api(`/api/rooms/${state.room.code}/me`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+    await loadRoom(state.room.code);
+    showToast('Профиль и настройки пары сохранены!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+els.drawBtn.addEventListener('click', async () => {
+  try {
+    const data = await api(`/api/rooms/${state.room.code}/draw`, {
+      method: 'POST'
+    });
+    await loadRoom(state.room.code);
+    showRevealModal(data.recipient);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+els.closeRevealBtn.addEventListener('click', () => els.revealDialog.close());
+els.doneRevealBtn.addEventListener('click', () => els.revealDialog.close());
+els.revealDialog.addEventListener('click', (e) => {
+  if (e.target === els.revealDialog) {
+    els.revealDialog.close();
+  }
+});
+
+async function init() {
+  els.jingleToggleBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    jinglePlayer.toggle();
+  });
+
+  // Start light jingle on first user interaction unless explicitly turned off
+  const autoStartOnFirstGesture = () => {
+    if (localStorage.getItem(JINGLE_PREF_KEY) !== 'off' && !jinglePlayer.playing) {
+      jinglePlayer.start();
+    }
+    window.removeEventListener('pointerdown', autoStartOnFirstGesture);
+  };
+  window.addEventListener('pointerdown', autoStartOnFirstGesture, { once: true });
+
+  try {
+    const { characters, text, voiceLang } = await api('/api/config');
+    applySiteText(text);
+    state.voiceLang = voiceLang || 'ru-RU';
+    state.characters = characters;
+    state.selectedSignupChar = characters[0]?.id ?? null;
+    state.selectedMeChar = characters[0]?.id ?? null;
+    state.characterMap = Object.fromEntries(characters.map((c) => [c.id, c]));
+    renderCastMarquee();
+
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      await loadRoom(roomParam);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+init();
